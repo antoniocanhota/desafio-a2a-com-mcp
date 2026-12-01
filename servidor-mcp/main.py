@@ -1,15 +1,26 @@
-from mcp.server import MCPServer
+import json
+import os
+from pathlib import Path
 
-mcp = MCPServer("Demo")
+from mcp.server import MCPServer
+from schemas import ListaDeSalas, SalaOut
+
+DADOS = Path(__file__).resolve().parent.parent / "dados"
+
+mcp = MCPServer("central-de-salas", version="1.0.0")
 
 
 @mcp.tool()
-def add(a: int, b: int) -> int:
-    """Add two numbers."""
-    return a + b
+def listar_salas() -> ListaDeSalas:
+    """Lista todas as salas com capacidade e recursos."""
+    salas = json.loads((DADOS / "salas.json").read_text(encoding="utf-8"))
+    return ListaDeSalas(salas=[SalaOut(**s) for s in salas])
 
 
-@mcp.resource("greeting://{name}")
-def greeting(name: str) -> str:
-    """Greet someone by name."""
-    return f"Hello, {name}!"
+if __name__ == "__main__":
+    mcp.run(
+        "streamable-http",
+        host=os.environ.get("MCP_HOST", "127.0.0.1"),
+        port=int(os.environ.get("MCP_PORT", "7301")),
+        streamable_http_path=os.environ.get("MCP_PATH", "/mcp"),
+    )
