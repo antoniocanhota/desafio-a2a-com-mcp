@@ -27,3 +27,5 @@ MBA course challenge: build an MCP server for meeting-room booking plus an A2A a
 - Do NOT modify `dados/`, `exemplos/` or `validador/`. `exemplos/wire/*.json` hold the exact request/response wire shapes for both protocols; use them as the reference.
 - Ports/paths (defaults, env-overridable): MCP server `7301` at `/mcp` (Streamable HTTP); A2A agent `7300`, JSON-RPC at `/a2a`, card at `/.well-known/agent-card.json`. A2A v1.0, JSON-RPC binding.
 - Dependencies must be pinned to exact versions in `pyproject.toml`.
+- Any value read from an environment variable must come from `settings` (pydantic-settings, `servidor-mcp/config.py`). Never call `os.environ`/`os.getenv` elsewhere; add a typed field to `Settings` instead.
+- When adding or changing a setting, update `.env.example` (documented; copied to `.env` per the README).
