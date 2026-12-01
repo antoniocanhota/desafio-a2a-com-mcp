@@ -10,7 +10,7 @@ mcp = MCPServer("central-de-salas", version="1.0.0")
 @mcp.tool()
 def listar_salas() -> ListaDeSalas:
     """Lista todas as salas com capacidade e recursos."""
-    salas = json.loads((settings.dados_dir / "salas.json").read_text(encoding="utf-8"))
+    salas = json.loads(settings.salas_arquivo.read_text(encoding="utf-8"))
     return ListaDeSalas(salas=[SalaOut(**s) for s in salas])
 
 
