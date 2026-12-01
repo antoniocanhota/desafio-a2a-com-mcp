@@ -29,3 +29,4 @@ MBA course challenge: build an MCP server for meeting-room booking plus an A2A a
 - Dependencies must be pinned to exact versions in `pyproject.toml`.
 - Any value read from an environment variable must come from `settings` (pydantic-settings, `servidor-mcp/config.py`). Never call `os.environ`/`os.getenv` elsewhere; add a typed field to `Settings` instead.
 - When adding or changing a setting, update `.env.example` (documented; copied to `.env` per the README).
+- Run `git commit` (or `git commit --amend`) only when the user explicitly asks for it in the current request. Never commit automatically.
