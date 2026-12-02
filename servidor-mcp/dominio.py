@@ -18,8 +18,9 @@ DURACAO_MAXIMA = timedelta(hours=2)
 ERRO_JANELA = "Fora da janela de uso: a politica permite reservas entre 08:00 e 20:00"
 ERRO_DURACAO = "Duracao acima do limite: a politica permite no maximo 2 horas"
 ERRO_INTERVALO = "Intervalo invalido: fim deve ser posterior a inicio"
-# Provisório: no fluxo completo o conflito vira input_required (MRTR).
 ERRO_OCUPADO = "Sala ocupada no intervalo"
+# Conflito sem nenhuma sala livre para oferecer na elicitation.
+ERRO_SEM_ALTERNATIVA = "Sem alternativas disponiveis no intervalo"
 
 
 def carregar_salas() -> list[dict]:
@@ -53,6 +54,33 @@ def criar_reserva(sala: str, inicio: str, fim: str, responsavel: str) -> dict:
     }
     reservas.append(reserva)
     return reserva
+
+
+def alternativas(sala: str, ini: datetime, fim: datetime) -> list[str]:
+    """Salas livres no intervalo com capacidade >= a da pedida, na ordem do arquivo."""
+    salas = carregar_salas()
+    capacidade = next(s["capacidade"] for s in salas if s["id"] == sala)
+    return [
+        s["id"]
+        for s in salas
+        if s["id"] != sala
+        and s["capacidade"] >= capacidade
+        and not conflitos(s["id"], ini, fim)
+    ]
+
+
+def alternativas_para(sala: str, inicio: str, fim: str) -> list[str] | None:
+    """None se a sala está livre; senão as alternativas livres.
+
+    Levanta ToolError (ERRO_SEM_ALTERNATIVA) se ocupada e sem nenhuma alternativa.
+    """
+    ini, f = validar_pedido(sala, inicio, fim)
+    if not conflitos(sala, ini, f):
+        return None
+    opcoes = alternativas(sala, ini, f)
+    if not opcoes:
+        raise ToolError(ERRO_SEM_ALTERNATIVA)
+    return opcoes
 
 
 def _parse(valor: str) -> datetime:

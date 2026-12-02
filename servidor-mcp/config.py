@@ -7,7 +7,7 @@ padrões. Caminhos relativos são relativos ao diretório de execução.
 
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     mcp_host: str = "127.0.0.1"
     mcp_port: int = Field(7301, ge=1, le=65535)
     mcp_path: str = "/mcp"
+    request_state_secret: SecretStr = Field(min_length=32)
 
 
 settings = Settings()

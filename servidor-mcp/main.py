@@ -1,9 +1,39 @@
+from typing import Annotated
+
 import dominio
+import schemas
 from config import settings
 from mcp.server import MCPServer
-from schemas import ConflitoOut, Disponibilidade, ListaDeSalas, ReservaOut, SalaOut
+from mcp.server.mcpserver import (
+    AcceptedElicitation,
+    Elicit,
+    ElicitationResult,
+    Resolve,
+)
+from mcp.server.request_state import RequestStateSecurity
+from schemas import (
+    ConflitoOut,
+    Disponibilidade,
+    EscolhaDeSala,
+    ListaDeSalas,
+    ReservaOut,
+    SalaOut,
+)
 
-mcp = MCPServer("central-de-salas", version="1.0.0")
+mcp = MCPServer(
+    "central-de-salas",
+    version="1.0.0",
+    request_state_security=RequestStateSecurity(
+        keys=[settings.request_state_secret.get_secret_value()]
+    ),
+)
+
+
+def escolha_de_sala(sala: str, inicio: str, fim: str) -> Elicit | None:
+    opcoes = dominio.alternativas_para(sala, inicio, fim)
+    if opcoes is None:
+        return None
+    return Elicit(schemas.MENSAGEM_OCUPADA, schemas.escolha_de_sala(opcoes))
 
 
 @mcp.resource("politica://uso", name="politica-de-uso", mime_type="text/markdown")
@@ -26,22 +56,27 @@ def consultar_disponibilidade(sala: str, inicio: str, fim: str) -> Disponibilida
     return Disponibilidade(
         sala=sala,
         livre=not achadas,
-        conflitos=[ConflitoOut(**{k: r[k] for k in ConflitoOut.model_fields}) for r in achadas],
+        conflitos=[
+            ConflitoOut(**{k: r[k] for k in ConflitoOut.model_fields}) for r in achadas
+        ],
     )
 
 
 @mcp.tool()
-def reservar_sala(sala: str, inicio: str, fim: str, responsavel: str) -> ReservaOut:
+def reservar_sala(
+    sala: str,
+    inicio: str,
+    fim: str,
+    responsavel: str,
+    escolha: Annotated[ElicitationResult[EscolhaDeSala], Resolve(escolha_de_sala)],
+) -> ReservaOut:
     """Reserva uma sala. Se o intervalo estiver ocupado, pergunta qual alternativa usar."""
+    if not isinstance(escolha, AcceptedElicitation):
+        return ReservaOut.recusada()
+    if escolha.data is not None:
+        sala = escolha.data.sala
     r = dominio.criar_reserva(sala, inicio, fim, responsavel)
-    return ReservaOut(
-        reserva=r["id"],
-        sala=sala,
-        inicio=inicio,
-        fim=fim,
-        responsavel=responsavel,
-        politica=dominio.versao_politica(),
-    )
+    return ReservaOut.de(r, dominio.versao_politica())
 
 
 if __name__ == "__main__":
