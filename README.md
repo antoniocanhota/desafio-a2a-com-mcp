@@ -10,4 +10,14 @@ cp .env.example .env
 
 ### Servidor MCP
 
-`uv run mcp dev servidor-mcp/main.py`
+```sh
+uv run python servidor-mcp/main.py
+```
+
+#### MCP Inspector
+
+Com o servidor rodando, em outro terminal:
+
+```sh
+npx @modelcontextprotocol/inspector --transport http --server-url http://localhost:7301/mcp
+```
