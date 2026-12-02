@@ -6,6 +6,12 @@ from schemas import ConflitoOut, Disponibilidade, ListaDeSalas, ReservaOut, Sala
 mcp = MCPServer("central-de-salas", version="1.0.0")
 
 
+@mcp.resource("politica://uso", name="politica-de-uso", mime_type="text/markdown")
+def politica_de_uso() -> str:
+    """Politica de uso das salas, com a versao na primeira linha."""
+    return settings.politica_arquivo.read_text(encoding="utf-8")
+
+
 @mcp.tool()
 def listar_salas() -> ListaDeSalas:
     """Lista todas as salas com capacidade e recursos."""
