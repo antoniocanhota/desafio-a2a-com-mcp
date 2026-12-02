@@ -1,7 +1,7 @@
 import dominio
 from config import settings
 from mcp.server import MCPServer
-from schemas import ConflitoOut, Disponibilidade, ListaDeSalas, SalaOut
+from schemas import ConflitoOut, Disponibilidade, ListaDeSalas, ReservaOut, SalaOut
 
 mcp = MCPServer("central-de-salas", version="1.0.0")
 
@@ -21,6 +21,20 @@ def consultar_disponibilidade(sala: str, inicio: str, fim: str) -> Disponibilida
         sala=sala,
         livre=not achadas,
         conflitos=[ConflitoOut(**{k: r[k] for k in ConflitoOut.model_fields}) for r in achadas],
+    )
+
+
+@mcp.tool()
+def reservar_sala(sala: str, inicio: str, fim: str, responsavel: str) -> ReservaOut:
+    """Reserva uma sala. Se o intervalo estiver ocupado, pergunta qual alternativa usar."""
+    r = dominio.criar_reserva(sala, inicio, fim, responsavel)
+    return ReservaOut(
+        reserva=r["id"],
+        sala=sala,
+        inicio=inicio,
+        fim=fim,
+        responsavel=responsavel,
+        politica=dominio.versao_politica(),
     )
 
 

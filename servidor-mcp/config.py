@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     salas_arquivo: Path = Path("dados/salas.json")
     reservas_arquivo: Path = Path("dados/reservas.json")
+    politica_arquivo: Path = Path("dados/politica-de-uso.md")
     mcp_host: str = "127.0.0.1"
     mcp_port: int = Field(7301, ge=1, le=65535)
     mcp_path: str = "/mcp"

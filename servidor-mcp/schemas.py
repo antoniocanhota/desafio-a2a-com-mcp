@@ -23,3 +23,14 @@ class Disponibilidade(BaseModel):
     sala: str
     livre: bool
     conflitos: list[ConflitoOut]
+
+
+class ReservaOut(BaseModel):
+    reserva: str | None = None
+    reservado: bool = True
+    sala: str | None = None
+    inicio: str | None = None
+    fim: str | None = None
+    responsavel: str | None = None
+    politica: str | None = None
+    motivo: str | None = None

@@ -18,14 +18,41 @@ DURACAO_MAXIMA = timedelta(hours=2)
 ERRO_JANELA = "Fora da janela de uso: a politica permite reservas entre 08:00 e 20:00"
 ERRO_DURACAO = "Duracao acima do limite: a politica permite no maximo 2 horas"
 ERRO_INTERVALO = "Intervalo invalido: fim deve ser posterior a inicio"
+# Provisório: no fluxo completo o conflito vira input_required (MRTR).
+ERRO_OCUPADO = "Sala ocupada no intervalo"
 
 
 def carregar_salas() -> list[dict]:
     return json.loads(settings.salas_arquivo.read_text(encoding="utf-8"))
 
 
-def carregar_reservas() -> list[dict]:
-    return json.loads(settings.reservas_arquivo.read_text(encoding="utf-8"))
+_reservas: list[dict] = json.loads(
+    settings.reservas_arquivo.read_text(encoding="utf-8")
+)
+
+
+def versao_politica() -> str:
+    """Valor da primeira linha de politica-de-uso.md (`versao: AAAA-MM-DD`)."""
+    primeira = settings.politica_arquivo.read_text(encoding="utf-8").splitlines()[0]
+    return primeira.split(":", 1)[1].strip()
+
+
+def criar_reserva(sala: str, inicio: str, fim: str, responsavel: str) -> dict:
+    """Valida, checa conflito e grava em memória."""
+    ini, f = validar_pedido(sala, inicio, fim)
+    if conflitos(sala, ini, f):
+        raise ToolError(ERRO_OCUPADO)
+    reservas = _reservas
+    proximo = max((int(r["id"].split("-")[1]) for r in reservas), default=0) + 1
+    reserva = {
+        "id": f"res-{proximo:04d}",
+        "sala": sala,
+        "inicio": inicio,
+        "fim": fim,
+        "responsavel": responsavel,
+    }
+    reservas.append(reserva)
+    return reserva
 
 
 def _parse(valor: str) -> datetime:
@@ -63,7 +90,7 @@ def conflitos(sala: str, ini: datetime, fim: datetime) -> list[dict]:
     """Reservas da sala que se sobrepõem a [ini, fim); encostar nas pontas não conflita."""
     return [
         r
-        for r in carregar_reservas()
+        for r in _reservas
         if r["sala"] == sala
         and datetime.fromisoformat(r["inicio"]) < fim
         and datetime.fromisoformat(r["fim"]) > ini
