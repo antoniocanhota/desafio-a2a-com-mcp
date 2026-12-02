@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     salas_arquivo: Path = Path("dados/salas.json")
+    reservas_arquivo: Path = Path("dados/reservas.json")
     mcp_host: str = "127.0.0.1"
     mcp_port: int = Field(7301, ge=1, le=65535)
     mcp_path: str = "/mcp"
