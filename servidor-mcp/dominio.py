@@ -6,6 +6,7 @@ exige o texto exato.
 
 import json
 from datetime import datetime, time, timedelta, timezone
+from functools import cache
 
 from config import settings
 from mcp.server.mcpserver.exceptions import ToolError
@@ -23,7 +24,9 @@ ERRO_OCUPADO = "Sala ocupada no intervalo"
 ERRO_SEM_ALTERNATIVA = "Sem alternativas disponiveis no intervalo"
 
 
+@cache
 def carregar_salas() -> list[dict]:
+    """Salas de dados/ (somente leitura), lidas uma única vez."""
     return json.loads(settings.salas_arquivo.read_text(encoding="utf-8"))
 
 
@@ -43,8 +46,7 @@ def criar_reserva(sala: str, inicio: str, fim: str, responsavel: str) -> dict:
     ini, f = validar_pedido(sala, inicio, fim)
     if conflitos(sala, ini, f):
         raise ToolError(ERRO_OCUPADO)
-    reservas = _reservas
-    proximo = max((int(r["id"].split("-")[1]) for r in reservas), default=0) + 1
+    proximo = max((int(r["id"].split("-")[1]) for r in _reservas), default=0) + 1
     reserva = {
         "id": f"res-{proximo:04d}",
         "sala": sala,
@@ -52,7 +54,7 @@ def criar_reserva(sala: str, inicio: str, fim: str, responsavel: str) -> dict:
         "fim": fim,
         "responsavel": responsavel,
     }
-    reservas.append(reserva)
+    _reservas.append(reserva)
     return reserva
 
 

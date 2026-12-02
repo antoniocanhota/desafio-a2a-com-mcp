@@ -17,7 +17,6 @@ from schemas import (
     EscolhaDeSala,
     ListaDeSalas,
     ReservaOut,
-    SalaOut,
 )
 
 mcp = MCPServer(
@@ -45,7 +44,7 @@ def politica_de_uso() -> str:
 @mcp.tool()
 def listar_salas() -> ListaDeSalas:
     """Lista todas as salas com capacidade e recursos."""
-    return ListaDeSalas(salas=[SalaOut(**s) for s in dominio.carregar_salas()])
+    return ListaDeSalas.model_validate({"salas": dominio.carregar_salas()})
 
 
 @mcp.tool()
@@ -56,9 +55,7 @@ def consultar_disponibilidade(sala: str, inicio: str, fim: str) -> Disponibilida
     return Disponibilidade(
         sala=sala,
         livre=not achadas,
-        conflitos=[
-            ConflitoOut(**{k: r[k] for k in ConflitoOut.model_fields}) for r in achadas
-        ],
+        conflitos=[ConflitoOut.model_validate(r) for r in achadas],
     )
 
 
