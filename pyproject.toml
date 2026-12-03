@@ -10,4 +10,7 @@ dependencies = [
     "mcp[cli]==2.3.0",
     "pydantic-settings==2.15.0",
     "httpx2==2.14.0",
+    "starlette==1.7.0",
+    "uvicorn==0.54.0",
+    "a2a-sdk==1.4.0",
 ]
