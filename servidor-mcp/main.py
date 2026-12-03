@@ -11,6 +11,7 @@ from mcp.server.mcpserver import (
     Resolve,
 )
 from mcp.server.request_state import RequestStateSecurity
+from registro import registrar_request
 from schemas import (
     ConflitoOut,
     Disponibilidade,
@@ -22,6 +23,7 @@ from schemas import (
 mcp = MCPServer(
     "central-de-salas",
     version="1.0.0",
+    middleware=[registrar_request],
     request_state_security=RequestStateSecurity(
         keys=[settings.request_state_secret.get_secret_value()]
     ),
