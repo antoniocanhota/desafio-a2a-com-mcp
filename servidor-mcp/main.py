@@ -25,7 +25,8 @@ mcp = MCPServer(
     version="1.0.0",
     middleware=[registrar_request],
     request_state_security=RequestStateSecurity(
-        keys=[settings.request_state_secret.get_secret_value()]
+        keys=[settings.request_state_secret.get_secret_value()],
+        ttl=settings.request_state_ttl,
     ),
 )
 

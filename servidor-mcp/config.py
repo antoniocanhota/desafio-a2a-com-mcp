@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     mcp_port: int = Field(7301, ge=1, le=65535)
     mcp_path: str = "/mcp"
     request_state_secret: SecretStr = Field(min_length=32)
+    request_state_ttl: float = Field(600.0, ge=300, le=1800)
 
 
 settings = Settings()
