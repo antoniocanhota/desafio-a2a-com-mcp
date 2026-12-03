@@ -59,16 +59,17 @@ def criar_reserva(sala: str, inicio: str, fim: str, responsavel: str) -> dict:
 
 
 def alternativas(sala: str, ini: datetime, fim: datetime) -> list[str]:
-    """Salas livres no intervalo com capacidade >= a da pedida, na ordem do arquivo."""
     salas = carregar_salas()
     capacidade = next(s["capacidade"] for s in salas if s["id"] == sala)
-    return [
-        s["id"]
+    livres = [
+        s
         for s in salas
         if s["id"] != sala
         and s["capacidade"] >= capacidade
         and not conflitos(s["id"], ini, fim)
     ]
+    livres.sort(key=lambda s: (s["capacidade"], s["id"]))
+    return [s["id"] for s in livres[:3]]
 
 
 def alternativas_para(sala: str, inicio: str, fim: str) -> list[str] | None:
