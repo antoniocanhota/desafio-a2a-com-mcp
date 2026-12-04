@@ -22,7 +22,7 @@ from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
 from a2a.types import Part
-from mcp_cliente import ClienteMCP, ErroMCP, Pausa
+from mcp_cliente import ClienteMCP, ErroMCP, Pausa, traceparent_novo
 
 TOOL_RESERVA = "reservar_sala"
 CAMPOS_ARTIFACT = ("reserva", "sala", "inicio", "fim", "responsavel")
@@ -37,6 +37,7 @@ class PausaDaTask:
     chave: str
     alternativas: list[str]
     request_state: str  # opaco: guardar e ecoar
+    traceparent: str  # o da mensagem que abriu a Task: todos os requests MCP dela o reaproveitam
 
 
 def _pares(texto: str) -> dict[str, str]:
@@ -68,14 +69,13 @@ class PonteExecutor(AgentExecutor):
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         texto = context.get_user_input()
         headers = context.call_context.state.get("headers", {})
-        traceparent = headers.get("traceparent")
         retomando = context.task_id in self._pausas
         if not retomando:
             await event_queue.enqueue_event(new_task_from_user_message(context.message))  # SUBMITTED
         u = TaskUpdater(event_queue, context.task_id, context.context_id)
         await u.start_work()
         if retomando:
-            await self._retomar(u, context.task_id, texto, traceparent)
+            await self._retomar(u, context.task_id, texto)
             return
         pedido = interpretar_pedido(texto)
         if pedido is None:
@@ -83,13 +83,15 @@ class PonteExecutor(AgentExecutor):
                 _msg(u, "Pedido invalido: use reservar sala=<id> inicio=<iso8601> fim=<iso8601> responsavel=<nome>")
             )
             return
+        # ligado à Task: o do cliente, ou um gerado aqui quando ele não mandou nenhum
+        traceparent = headers.get("traceparent") or traceparent_novo()
         await self._executar(u, pedido, traceparent)
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         self._pausas.pop(context.task_id, None)
         await TaskUpdater(event_queue, context.task_id, context.context_id).cancel()
 
-    async def _retomar(self, u: TaskUpdater, task_id: str, texto: str, traceparent: str | None) -> None:
+    async def _retomar(self, u: TaskUpdater, task_id: str, texto: str) -> None:
         """Task pausada: aplica `escolha=<valor>` e repete o tools/call."""
         pausa = self._pausas[task_id]
         escolha = _pares(texto).get("escolha")
@@ -99,13 +101,14 @@ class PonteExecutor(AgentExecutor):
             return
         del self._pausas[task_id]
         resposta = {"action": "decline"} if escolha == "recusar" else {"action": "accept", "content": {"sala": escolha}}
-        await self._executar(u, pausa.argumentos, traceparent, {pausa.chave: resposta}, pausa.request_state)
+        # o traceparent da continuação é ignorado: vale o da Task
+        await self._executar(u, pausa.argumentos, pausa.traceparent, {pausa.chave: resposta}, pausa.request_state)
 
     async def _executar(
         self,
         u: TaskUpdater,
         argumentos: dict,
-        tp: str | None,
+        tp: str,
         input_responses: dict | None = None,
         request_state: str | None = None,
     ) -> None:
@@ -125,12 +128,12 @@ class PonteExecutor(AgentExecutor):
         except Exception as e:  # rede, JSON inválido etc.
             await u.failed(_msg(u, f"Servidor MCP indisponivel: {e}"))
             return
-        await self._aplicar(u, argumentos, resultado, politica)
+        await self._aplicar(u, argumentos, resultado, politica, tp)
 
-    async def _aplicar(self, u: TaskUpdater, argumentos: dict, resultado: "Pausa | dict", politica: str) -> None:
+    async def _aplicar(self, u: TaskUpdater, argumentos: dict, resultado: "Pausa | dict", politica: str, tp: str) -> None:
         if isinstance(resultado, Pausa):
             self._pausas[u.task_id] = PausaDaTask(
-                argumentos, resultado.chave, resultado.alternativas, resultado.request_state
+                argumentos, resultado.chave, resultado.alternativas, resultado.request_state, tp
             )
             await u.requires_input(_msg(u, "alternativas: " + ", ".join(resultado.alternativas)))
             return
