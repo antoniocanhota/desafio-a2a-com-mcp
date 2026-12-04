@@ -11,7 +11,7 @@ from mcp.server.mcpserver import (
     Resolve,
 )
 from mcp.server.request_state import RequestStateSecurity
-from registro import registrar_request
+from observabilidade import ObservadorDeRequests
 from schemas import (
     ConflitoOut,
     Disponibilidade,
@@ -23,7 +23,6 @@ from schemas import (
 mcp = MCPServer(
     "central-de-salas",
     version="1.0.0",
-    middleware=[registrar_request],
     request_state_security=RequestStateSecurity(
         keys=[settings.request_state_secret.get_secret_value()],
         ttl=settings.request_state_ttl,
@@ -80,9 +79,12 @@ def reservar_sala(
 
 
 if __name__ == "__main__":
-    mcp.run(
-        "streamable-http",
-        host=settings.mcp_host,
-        port=settings.mcp_port,
-        streamable_http_path=settings.mcp_path,
+    import uvicorn
+
+    app = ObservadorDeRequests(
+        mcp.streamable_http_app(
+            streamable_http_path=settings.mcp_path,
+            host=settings.mcp_host,
+        )
     )
+    uvicorn.run(app, host=settings.mcp_host, port=settings.mcp_port, access_log=False)
