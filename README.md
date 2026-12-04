@@ -35,6 +35,12 @@ uv run python agente/main.py
 
 Todas as variáveis opcionais (portas, caminhos, `MCP_URL`) estão documentadas em `.env.example`.
 
+Validador de conformidade (só stdlib; precisa dos dois processos acima no ar). Sai com código 0 só se as 36 verificações passarem:
+
+```sh
+python3 validador/validar.py --agente http://localhost:7300 --mcp http://localhost:7301
+```
+
 MCP Inspector, com o servidor no ar:
 
 ```sh
@@ -47,9 +53,59 @@ A ponte está em [agente/ponte.py](agente/ponte.py). O agente não usa o cliente
 
 ## Decisões técnicas
 
-- **Proteção do `requestState`:** `RequestStateSecurity` do SDK, com AES-256-GCM (cifra autenticada, então qualquer alteração é detectada) e a chave vinda de `REQUEST_STATE_SECRET`, lida via `settings` (pydantic-settings; exige hex de exatamente 32 bytes, ou seja, 64 caracteres). O estado carrega o pedido inteiro, então o servidor não guarda nada entre o `input_required` e o retry, e o retry funciona depois de um restart com o mesmo segredo. Adulterado ou expirado, devolve `-32602`.
+- **Proteção do `requestState`:** `RequestStateSecurity` do SDK, com AES-256-GCM (cifra autenticada, então qualquer alteração é detectada) e a chave vinda de `REQUEST_STATE_SECRET`, lida via `settings` (pydantic-settings; exige hex de exatamente 32 bytes, ou seja, 64 caracteres). O estado não carrega o pedido: o envelope sela um digest SHA-256 dos argumentos junto do que o servidor registrou na rodada. Os argumentos chegam de novo do cliente no retry e só valem se baterem com o digest (argumentos adulterados são rejeitados, verificação 18). Como o servidor não guarda nada entre o `input_required` e o retry, o retry funciona depois de um restart com o mesmo segredo. Adulterado ou expirado, devolve `-32602`.
 - **Validade:** 600 s (10 minutos) por padrão, configurável por `REQUEST_STATE_TTL` (em segundos, aceita 300 a 1800, a faixa que o enunciado exige).
 - **Estado das Tasks:** em memória no agente. O `InMemoryTaskStore` do SDK guarda as Tasks, e o estado pausado (`PausaDaTask`, com o `requestState`) fica em um dicionário do `PonteExecutor` indexado por `task_id`. Fica fora do `Task` do SDK porque o `Task` é devolvido inteiro ao cliente A2A, e o `requestState` não pode vazar. Consequência: um restart do agente perde as Tasks e as pausas. O enunciado só exige que o `requestState` sobreviva a restart no servidor MCP.
-- **Header `A2A-Version`:** o SDK assume v0.3 quando ele falta e recusa a chamada (`Version mismatch: actual='0.3', expected='1.0'`), mas o validador e os exemplos não o enviam. A classe `ContextoV1` em [agente/main.py](agente/main.py) usa o gancho oficial `context_builder` para tratar a ausência como `1.0`, a versão do card. O protocolo não foi reescrito.
-- **`traceparent`:** o trace-id do header A2A é propagado a todos os requests MCP da Task, com span-id novo a cada request.
+- **Header `A2A-Version`:** o SDK assume v0.3 quando ele falta e recusa a chamada (`Version mismatch: actual='0.3', expected='1.0'`), mas o validador e os exemplos não o enviam. A classe `ContextoV1` em [agente/main.py](agente/main.py) usa o gancho oficial `context_builder` para tratar a ausência como `1.0`, a versão do card. O protocolo não foi reescrito. Sem esse gancho, os 11 checks A2A que enviam mensagem falham.
+- **`traceparent`:** fica preso à Task. Usa-se o do header da mensagem que a abriu, ou um gerado pelo agente se o cliente não mandou nenhum, e ele é guardado na `PausaDaTask`. Todos os requests MCP da Task, inclusive o retry depois da pausa, levam o mesmo trace-id, com span-id novo a cada request; o header da mensagem de continuação é ignorado.
+- **Pedido fora do formato:** a Task termina em `TASK_STATE_REJECTED`, sem passar por `WORKING`, porque a recusa acontece antes de qualquer execução.
 - **Formato visível ao cliente:** ids de Task e de contexto são UUIDs (os exemplos usam `task-<hex>`); o `status` traz `timestamp`; `SendMessage` em Task terminal é recusado com `-32004`, e com `taskId` desconhecido com `-32001`.
+
+## Saída do validador
+
+Com os dois processos no ar (`python3 validador/validar.py --agente http://localhost:7300 --mcp http://localhost:7301`), exit code 0:
+
+```text
+trace-id desta execucao: f76ee9dd536ffb0cf798148d48cdf6e6
+procure esse valor no stderr do servidor MCP para conferir a propagacao do traceparent.
+
+PASS 01 tools/list traz as tres tools
+PASS 02 toda tool tem inputSchema de objeto
+PASS 03 listar_salas devolve structuredContent e o mesmo JSON em texto
+PASS 04 _meta sem protocolVersion devolve -32602 e HTTP 400
+PASS 05 _meta sem clientCapabilities devolve -32602 e HTTP 400
+PASS 06 tool inexistente e recusada, por -32602 ou por isError
+PASS 07 resources/read de politica://uso devolve a politica
+PASS 08 resources/read de URI inexistente devolve -32602
+PASS 09 sala inexistente devolve isError com a mensagem exata
+PASS 10 fora da janela devolve isError com a mensagem exata
+PASS 11 duracao acima de 2h devolve isError com a mensagem exata
+PASS 12 intervalo invertido devolve isError com a mensagem exata
+PASS 13 conflito devolve input_required com inputRequests e requestState
+PASS 14 a elicitation e form mode e oferece as alternativas na ordem certa
+PASS 15 conflito sem a capability elicitation devolve -32021 e HTTP 400
+PASS 16 retry com inputResponses e requestState conclui a reserva
+PASS 17 requestState adulterado e rejeitado com -32602
+PASS 18 argumentos adulterados no retry nao tomam efeito
+PASS 19 recusa conclui sem reservar e sem isError
+PASS 20 conflito sem alternativa possivel devolve isError com a mensagem exata
+
+PASS 21 agent card responde 200 no well-known com JSON
+PASS 22 o card declara a interface JSON-RPC com url e versao 1.0
+PASS 23 o card declara a skill reservar-sala
+PASS 24 SendMessage com sala livre conclui a Task
+PASS 25 o artifact chama reserva e traz a versao da politica
+PASS 26 GetTask devolve id, contextId e estado corrente
+PASS 27 SendMessage com sala ocupada pausa a Task
+PASS 28 a Task pausada lista as alternativas na ordem certa
+PASS 29 escolha fora do enum mantem a Task pausada
+PASS 30 a continuacao conclui a Task na sala escolhida
+PASS 31 SendMessage em Task terminal e recusado
+PASS 32 a recusa termina a Task em CANCELED
+PASS 33 duas Tasks pausadas ao mesmo tempo concluem cada uma com a sua reserva
+PASS 34 nenhuma resposta A2A carrega o requestState
+PASS 35 sala inexistente termina a Task em FAILED com a mensagem da tool
+PASS 36 o agente e deterministico: o mesmo pedido produz a mesma pausa
+
+resumo: 36 passaram, 0 falharam, de 36 verificacoes
+```
