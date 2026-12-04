@@ -25,14 +25,14 @@ class Settings(BaseSettings):
 
     @field_validator("request_state_secret")
     @classmethod
-    def _segredo_de_32_bytes(cls, v: SecretStr) -> SecretStr:
-        """Hex de 32 bytes reais (64 caracteres); contar caracteres aceitaria só 16 bytes."""
+    def _segredo_de_ao_menos_32_bytes(cls, v: SecretStr) -> SecretStr:
+        """Hex de no mínimo 32 bytes reais (64 caracteres); contar caracteres aceitaria só 16 bytes."""
         try:
             n = len(bytes.fromhex(v.get_secret_value()))
         except ValueError:
             raise ValueError("deve ser hexadecimal (python3 -c 'import secrets; print(secrets.token_hex(32))')") from None
-        if n != 32:
-            raise ValueError(f"deve ter 32 bytes (64 caracteres hex), tem {n}")
+        if n < 32:
+            raise ValueError(f"deve ter no mínimo 32 bytes (64 caracteres hex), tem {n}")
         return v
 
 
