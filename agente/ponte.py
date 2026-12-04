@@ -4,7 +4,7 @@ Não há regra de sala aqui. Conflito, política e alternativas são decisão do
 servidor MCP; o agente só converte protocolo.
 
 - MCP `input_required`  -> Task em TASK_STATE_INPUT_REQUIRED (`_aplicar`), com o
-  `requestState` guardado em `self._pausas`, por Task.
+  `requestState` e o `traceparent` guardados em `self._pausas`, por Task.
 - `escolha=<valor>`     -> `_retomar` repete o tools/call original com id novo,
   `inputResponses` e o `requestState` ecoado sem abrir.
 
@@ -73,16 +73,18 @@ class PonteExecutor(AgentExecutor):
         if not retomando:
             await event_queue.enqueue_event(new_task_from_user_message(context.message))  # SUBMITTED
         u = TaskUpdater(event_queue, context.task_id, context.context_id)
-        await u.start_work()
         if retomando:
+            await u.start_work()
             await self._retomar(u, context.task_id, texto)
             return
         pedido = interpretar_pedido(texto)
         if pedido is None:
-            await u.failed(
+            # recusado antes de qualquer trabalho: REJECTED, não WORKING -> FAILED
+            await u.reject(
                 _msg(u, "Pedido invalido: use reservar sala=<id> inicio=<iso8601> fim=<iso8601> responsavel=<nome>")
             )
             return
+        await u.start_work()
         # ligado à Task: o do cliente, ou um gerado aqui quando ele não mandou nenhum
         traceparent = headers.get("traceparent") or traceparent_novo()
         await self._executar(u, pedido, traceparent)
