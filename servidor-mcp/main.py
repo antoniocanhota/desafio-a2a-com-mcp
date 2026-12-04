@@ -1,24 +1,30 @@
-from typing import Annotated
+import json
 
 import dominio
 import schemas
 from config import settings
 from mcp.server import MCPServer
-from mcp.server.mcpserver import (
-    AcceptedElicitation,
-    Elicit,
-    ElicitationResult,
-    Resolve,
-)
+from mcp.server.elicitation import render_elicitation_schema
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.request_state import RequestStateSecurity
+from mcp.shared.exceptions import MCPError
+from mcp_types import (
+    MISSING_REQUIRED_CLIENT_CAPABILITY,
+    ElicitRequest,
+    ElicitRequestFormParams,
+    InputRequiredResult,
+)
 from observabilidade import ObservadorDeRequests
 from schemas import (
     ConflitoOut,
     Disponibilidade,
-    EscolhaDeSala,
     ListaDeSalas,
     ReservaOut,
 )
+
+# Chave da única entrada de `inputRequests`; o cliente a devolve em `inputResponses`.
+CHAVE_ESCOLHA = "escolha"
 
 mcp = MCPServer(
     "central-de-salas",
@@ -30,11 +36,41 @@ mcp = MCPServer(
 )
 
 
-def escolha_de_sala(sala: str, inicio: str, fim: str) -> Elicit | None:
-    opcoes = dominio.alternativas_para(sala, inicio, fim)
-    if opcoes is None:
-        return None
-    return Elicit(schemas.MENSAGEM_OCUPADA, schemas.escolha_de_sala(opcoes))
+def _exigir_elicitation_form(ctx: Context) -> None:
+    """-32021 se o cliente não declarou elicitation em form mode neste request.
+
+    Mesma regra do SDK (`_require_capability`): `elicitation: {}`, a forma de antes
+    dos modos, conta como form; só `url` não conta.
+    """
+    caps = ctx.client_capabilities
+    eli = caps.elicitation if caps is not None else None
+    if eli is not None and (eli.form is not None or eli.url is None):
+        return
+    raise MCPError(
+        code=MISSING_REQUIRED_CLIENT_CAPABILITY,
+        message="Client did not declare the form elicitation capability required by reservar_sala",
+        data={"requiredCapabilities": {"elicitation": {"form": {}}}},
+    )
+
+
+def _pedir_escolha(estado: dict) -> InputRequiredResult:
+    """`input_required` com a elicitation das alternativas e o estado a selar.
+
+    O `RequestStateBoundary` do SDK sela (AES-GCM, com expiração e preso ao digest
+    dos argumentos) o `request_state` na saída e o verifica e abre na volta.
+    """
+    pergunta = ElicitRequest(
+        params=ElicitRequestFormParams(
+            message=schemas.MENSAGEM_OCUPADA,
+            requested_schema=render_elicitation_schema(
+                schemas.escolha_de_sala(estado["alternativas"])
+            ),
+        )
+    )
+    return InputRequiredResult(
+        input_requests={CHAVE_ESCOLHA: pergunta},
+        request_state=json.dumps(estado, separators=(",", ":")),
+    )
 
 
 @mcp.resource("politica://uso", name="politica-de-uso", mime_type="text/markdown")
@@ -67,16 +103,36 @@ def reservar_sala(
     inicio: str,
     fim: str,
     responsavel: str,
-    escolha: Annotated[ElicitationResult[EscolhaDeSala], Resolve(escolha_de_sala)],
-) -> ReservaOut:
+    ctx: Context,
+) -> ReservaOut | InputRequiredResult:
     """Reserva uma sala. Se o intervalo estiver ocupado, pergunta qual alternativa usar."""
-    if not isinstance(escolha, AcceptedElicitation):
-        return ReservaOut.recusada()
-    if escolha.data is not None:
-        sala = escolha.data.sala
-    r = dominio.criar_reserva(sala, inicio, fim, responsavel)
-    return ReservaOut.de(r, dominio.versao_politica())
+    if ctx.request_state is None:
+        # 1a rodada: decide com os dados atuais e, se houver conflito, sela o pedido
+        # e as alternativas oferecidas no requestState.
+        opcoes = dominio.alternativas_para(sala, inicio, fim)  # ToolError sem alternativa
+        if opcoes is None:
+            r = dominio.criar_reserva(sala, inicio, fim, responsavel)
+            return ReservaOut.de(r, dominio.versao_politica())
+        _exigir_elicitation_form(ctx)
+        pedido = {"sala": sala, "inicio": inicio, "fim": fim, "responsavel": responsavel}
+        return _pedir_escolha({"pedido": pedido, "alternativas": opcoes})
 
+    # Retry: o estado já chegou verificado e aberto. O pedido e as alternativas vêm
+    # dele, não de recálculo nem dos argumentos reenviados, então o retry vale mesmo
+    # depois de um restart que tenha mudado as reservas em memória.
+    estado = json.loads(ctx.request_state)
+    pedido = estado["pedido"]
+    resposta = (ctx.input_responses or {}).get(CHAVE_ESCOLHA)
+    if resposta is None:
+        _exigir_elicitation_form(ctx)
+        return _pedir_escolha(estado)  # retry sem resposta: repete a mesma pergunta
+    if getattr(resposta, "action", None) != "accept":
+        return ReservaOut.recusada()  # decline ou cancel
+    escolhida = (getattr(resposta, "content", None) or {}).get("sala")
+    if escolhida not in estado["alternativas"]:
+        raise ToolError("Escolha fora das alternativas oferecidas")
+    r = dominio.criar_reserva(escolhida, pedido["inicio"], pedido["fim"], pedido["responsavel"])
+    return ReservaOut.de(r, dominio.versao_politica())
 
 if __name__ == "__main__":
     import uvicorn
