@@ -2,7 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, create_model
 
-MENSAGEM_OCUPADA = "A sala pedida esta ocupada nesse intervalo. Escolha uma alternativa."
+MENSAGEM_OCUPADA = (
+    "A sala pedida esta ocupada nesse intervalo. Escolha uma alternativa."
+)
 
 
 class EscolhaDeSala(BaseModel):
@@ -48,26 +50,37 @@ class Disponibilidade(BaseModel):
 
 
 class ReservaOut(BaseModel):
-    reserva: str | None = None
-    reservado: bool = True
-    sala: str | None = None
-    inicio: str | None = None
-    fim: str | None = None
-    responsavel: str | None = None
-    politica: str | None = None
-    motivo: str | None = None
+    reserva: str | None
+    reservado: bool
+    sala: str | None
+    inicio: str | None
+    fim: str | None
+    responsavel: str | None
+    politica: str | None
+    motivo: str | None
 
     @classmethod
     def de(cls, reserva: dict, politica: str) -> "ReservaOut":
         return cls(
             reserva=reserva["id"],
+            reservado=True,
             sala=reserva["sala"],
             inicio=reserva["inicio"],
             fim=reserva["fim"],
             responsavel=reserva["responsavel"],
             politica=politica,
+            motivo=None,
         )
 
     @classmethod
     def recusada(cls) -> "ReservaOut":
-        return cls(reservado=False, motivo="recusado")
+        return cls(
+            reserva=None,
+            reservado=False,
+            sala=None,
+            inicio=None,
+            fim=None,
+            responsavel=None,
+            politica=None,
+            motivo="recusado",
+        )
