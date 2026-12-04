@@ -20,6 +20,8 @@ from a2a.types import (
     AgentInterface,
     AgentProvider,
     AgentSkill,
+    Message,
+    Task,
 )
 from config import settings
 from mcp_cliente import ClienteMCP
@@ -73,10 +75,34 @@ class ContextoV1(DefaultServerCallContextBuilder):
         return ctx
 
 
+class TaskStoreComHistorico(InMemoryTaskStore):
+    """O SDK só leva o `status.message` ao `history` quando chega o status seguinte, então a
+    última fala do agente (alternativas, erro da tool, confirmação) ficaria fora do histórico.
+    Ao salvar, a mensagem corrente entra também no `history`, como em exemplos/wire/09. No
+    status seguinte o SDK a copia de novo, e a repetição é descartada pelo `messageId`."""
+
+    async def save(self, task: Task, context: ServerCallContext) -> None:
+        mensagens = list(task.history)
+        if task.status.HasField("message"):
+            mensagens.append(task.status.message)
+        vistas: set[str] = set()
+        historico: list[Message] = []
+        for m in mensagens:
+            if m.message_id not in vistas:
+                vistas.add(m.message_id)
+                copia = Message()
+                copia.CopyFrom(m)
+                historico.append(copia)
+        if [m.message_id for m in historico] != [m.message_id for m in task.history]:
+            del task.history[:]
+            task.history.extend(historico)
+        await super().save(task, context)
+
+
 mcp = ClienteMCP()
 handler = DefaultRequestHandler(
     agent_executor=PonteExecutor(mcp),
-    task_store=InMemoryTaskStore(),
+    task_store=TaskStoreComHistorico(),
     agent_card=AGENT_CARD,
 )
 

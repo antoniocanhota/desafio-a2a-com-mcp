@@ -59,6 +59,7 @@ A ponte está em [agente/ponte.py](agente/ponte.py). O agente não usa o cliente
 - **Header `A2A-Version`:** o SDK assume v0.3 quando ele falta e recusa a chamada (`Version mismatch: actual='0.3', expected='1.0'`), mas o validador e os exemplos não o enviam. A classe `ContextoV1` em [agente/main.py](agente/main.py) usa o gancho oficial `context_builder` para tratar a ausência como `1.0`, a versão do card. O protocolo não foi reescrito. Sem esse gancho, os 11 checks A2A que enviam mensagem falham.
 - **`traceparent`:** fica preso à Task. Usa-se o do header da mensagem que a abriu, ou um gerado pelo agente se o cliente não mandou nenhum, e ele é guardado na `PausaDaTask`. Todos os requests MCP da Task, inclusive o retry depois da pausa, levam o mesmo trace-id, com span-id novo a cada request; o header da mensagem de continuação é ignorado.
 - **Pedido fora do formato:** a Task termina em `TASK_STATE_REJECTED`, sem passar por `WORKING`, porque a recusa acontece antes de qualquer execução.
+- **Histórico da Task:** o SDK só move o `status.message` para o `history` quando chega o status seguinte, então a última mensagem do agente (as alternativas, o erro da tool, a confirmação) ficaria só em `status.message`. O `TaskStoreComHistorico`, em [agente/main.py](agente/main.py), põe a mensagem corrente também no `history`, como em `exemplos/wire/09-a2a-get-task-input-required.json`, e descarta pelo `messageId` a cópia que o SDK acrescenta depois. Assim o `history` traz a conversa inteira, na ordem.
 - **Formato visível ao cliente:** ids de Task e de contexto são UUIDs (os exemplos usam `task-<hex>`); o `status` traz `timestamp`; `SendMessage` em Task terminal é recusado com `-32004`, e com `taskId` desconhecido com `-32001`.
 
 ## Saída do validador
@@ -66,7 +67,7 @@ A ponte está em [agente/ponte.py](agente/ponte.py). O agente não usa o cliente
 Com os dois processos no ar (`python3 validador/validar.py --agente http://localhost:7300 --mcp http://localhost:7301`), exit code 0:
 
 ```text
-trace-id desta execucao: f76ee9dd536ffb0cf798148d48cdf6e6
+trace-id desta execucao: d0d9d4687a0a0bd1d06ed41eeef0f374
 procure esse valor no stderr do servidor MCP para conferir a propagacao do traceparent.
 
 PASS 01 tools/list traz as tres tools
