@@ -7,7 +7,7 @@ padrões. Caminhos relativos são relativos ao diretório de execução.
 
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,8 +20,20 @@ class Settings(BaseSettings):
     mcp_host: str = "127.0.0.1"
     mcp_port: int = Field(7301, ge=1, le=65535)
     mcp_path: str = "/mcp"
-    request_state_secret: SecretStr = Field(min_length=32)
+    request_state_secret: SecretStr
     request_state_ttl: float = Field(600.0, ge=300, le=1800)
+
+    @field_validator("request_state_secret")
+    @classmethod
+    def _segredo_de_32_bytes(cls, v: SecretStr) -> SecretStr:
+        """Hex de 32 bytes reais (64 caracteres); contar caracteres aceitaria só 16 bytes."""
+        try:
+            n = len(bytes.fromhex(v.get_secret_value()))
+        except ValueError:
+            raise ValueError("deve ser hexadecimal (python3 -c 'import secrets; print(secrets.token_hex(32))')") from None
+        if n != 32:
+            raise ValueError(f"deve ter 32 bytes (64 caracteres hex), tem {n}")
+        return v
 
 
 settings = Settings()
